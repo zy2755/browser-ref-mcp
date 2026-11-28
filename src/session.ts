@@ -11,7 +11,7 @@ export interface TabRecord {
   title: string;
 }
 
-interface SessionState {
+export interface SessionState {
   version: 1;
   tabs: TabRecord[];
   activeId: string | null;
@@ -49,8 +49,11 @@ export class SessionTracker {
       if (frame === page.mainFrame()) {
         const m = this.meta.get(id);
         if (m) {
+          const prev = m.url;
           m.url = page.url();
-          this.markDirty();
+          // 首次从空白页导航到真实地址时立刻落盘:否则崩溃后 session.json 里留下的
+          // 还是 about:blank,恢复时会被当作空标签过滤掉 —— 新开的标签就是这样丢的。
+          this.markDirty(prev === "about:blank" && m.url !== "about:blank");
         }
       }
     });
@@ -122,7 +125,9 @@ export class SessionTracker {
   markDirty(immediate = false): void {
     this.dirty = true;
     if (immediate) {
-      void this.flush();
+      // force=true:跳过等标题(新开标签的 title 常常还没就绪,会白等 1.5s),
+      // 结构变化要的是「URL 立刻落盘」,标题缺了下一次 flush 再补。
+      void this.flush(true);
       return;
     }
     if (this.saveTimer) return;

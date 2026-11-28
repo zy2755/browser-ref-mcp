@@ -10,7 +10,7 @@ import { mkdir } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import type { BrowserMcpConfig } from "./config.js";
-import { SessionTracker } from "./session.js";
+import { SessionTracker, type SessionState } from "./session.js";
 import { log, withTimeout, uid } from "./util.js";
 import { ToolError } from "./errors.js";
 
@@ -232,14 +232,23 @@ export class BrowserManager {
         { timeout: 15000, maxBuffer: 8 * 1024 * 1024 },
         (err, stdout) => {
           if (err || !stdout) return resolve([]);
-          resolve(
-            stdout
-              .split("\n")
-              .map((line) => line.trim())
-              .filter((line) => line.includes(profile) && /(chrome|chromium|msedge|Microsoft Edge)/i.test(line))
-              .map((line) => line.split(/\s+/)[0])
-              .filter((s) => /^\d+$/.test(s)),
-          );
+          const out: string[] = [];
+          for (const raw of stdout.split("\n")) {
+            const m = raw.match(/^\s*(\d+)\s+(.*)$/);
+            if (!m) continue; // 表头 "PID COMMAND" 在这里就被剔掉
+            const pid = m[1];
+            const cmdline = m[2];
+            if (!cmdline.includes(profile)) continue;
+            // 关键:必须只看「可执行文件名」,不能按整行是否含 chrome 判断 ——
+            // server 自己的命令行里有 `--channels chrome,msedge`,按整行匹配会把 node
+            // 进程当成浏览器,接着被自己的 killPids 杀掉(CI 上真的踩过)。
+            const exePath = cmdline.split(/\s+--/)[0];
+            const exeName = path.basename(exePath).toLowerCase();
+            if (!/(chrome|chromium|msedge|microsoft-edge)/.test(exeName)) continue;
+            if (pid === String(process.pid)) continue; // 兜底:永不把自己算进去
+            out.push(pid);
+          }
+          resolve(out);
         },
       );
     });
@@ -297,6 +306,10 @@ export class BrowserManager {
     ctx: BrowserContext,
     opts: { restoreSession: boolean; adoptExisting?: boolean },
   ): Promise<{ restoredCount: number }> {
+    // 必须在 adopt() 之前读持久化会话:adopt 会立即落盘(结构变化立即保存),
+    // 而此刻 context 里只有刚启动的那一个空白页;如果先 adopt 再读,
+    // 读到的可能是被覆盖成「一个空白页」的新文件,标签就全丢了。
+    const persisted = opts.restoreSession ? this.session.readPersisted() : null;
     // 事件注册必须先于一切业务操作(含会话恢复),否则会漏掉期间发生的页面/对话框事件
     for (const p of ctx.pages()) {
       this.session.adopt(p, { activate: false });
@@ -374,7 +387,7 @@ export class BrowserManager {
       return { restoredCount: 0 };
     }
     if (opts.restoreSession) {
-      const r = await this.restoreSession(ctx);
+      const r = await this.restoreSession(ctx, persisted);
       await this.recordBrowserPids();
       return r;
     }
@@ -382,12 +395,11 @@ export class BrowserManager {
   }
 
   private restoring = false;
-  private async restoreSession(ctx: BrowserContext): Promise<{ restoredCount: number }> {
+  private async restoreSession(ctx: BrowserContext, persisted: SessionState | null): Promise<{ restoredCount: number }> {
     if (this.restoring) return { restoredCount: 0 };
     this.restoring = true;
     let restoredCount = 0;
     try {
-      const persisted = this.session.readPersisted();
       const validTabs = persisted?.tabs.filter((t) => t.url && t.url !== "about:blank") ?? [];
       const existing = ctx.pages();
       if (validTabs.length === 0) {
