@@ -304,9 +304,18 @@ async function main() {
 
     // ---- 会话恢复持久化验证:重启 MCP server 本身 ----
     console.log("\n== MCP server 重启后会话恢复 ==");
-    serverProc.kill();
+    // 凑够 3 个标签后立刻强杀:不给 SIGTERM handler 收尾、也不给 600ms 合流窗口,
+    // 只有「标签结构变化立即落盘」才能救回它们(历史上确实丢过标签)
+    await client.callText("browser_tabs", { action: "new", url: `${BASE}/basic.html` });
+    await client.callText("browser_tabs", { action: "new", url: `${BASE}/shadow.html` });
+    await sleep(200);
+    const beforeRestart = JSON.parse(await client.callText("browser_get_info", {}));
+    check("重启前有 3 个标签", beforeRestart.tabs.length === 3, JSON.stringify(beforeRestart.tabs.map((t) => t.url)));
+
+    // SIGKILL 模拟真实崩溃;顺带迫使下次启动走「profile 被孤儿进程占用 → 定向清理」路径
+    serverProc.kill("SIGKILL");
     const exitCode = await Promise.race([exitPromise, sleep(5000).then(() => "no-exit")]);
-    check("server 正常退出", exitCode === 0 || exitCode === null, String(exitCode));
+    check("强杀后 server 已退出", exitCode !== "no-exit", String(exitCode));
 
     const serverProc2 = spawn(process.execPath, serverArgs(), { stdio: ["pipe", "pipe", "pipe"] });
     const client2 = new McpClient(serverProc2);
@@ -319,6 +328,8 @@ async function main() {
       client2.notify("notifications/initialized");
       const navRestore = await client2.callText("browser_navigate", { url: `${BASE}/dialog.html` });
       check("重启后浏览器可用(登录态 profile 保留)", navRestore.includes("已打开") || navRestore.includes("专用浏览器"), navRestore.slice(0, 200));
+      const afterRestart = JSON.parse(await client2.callText("browser_get_info", {}));
+      check("3 个标签全部恢复", afterRestart.tabs.length === 3, JSON.stringify(afterRestart.tabs.map((t) => t.url)));
       const snapFinal = await client2.callText("browser_snapshot", { filter: "interactive" });
       check("最终快照正常出 ref", /\[e\d+\]/.test(snapFinal));
       await client2.callText("browser_close", {});

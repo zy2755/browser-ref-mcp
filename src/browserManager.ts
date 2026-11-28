@@ -466,7 +466,9 @@ export class BrowserManager {
   }
 
   async shutdown(): Promise<void> {
-    await this.session.flush().catch(() => {});
+    // 先强制落盘、再关浏览器:关浏览器会给每个 page 发 close、触发 remove(),
+    // 顺序反了 session.json 会被写成空列表,下次启动就恢复不出标签。
+    await this.session.flush(true).catch(() => {});
     if (this.cfg.mode === "connect") {
       // 外部浏览器不关,只断开
       try {

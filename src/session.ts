@@ -29,6 +29,8 @@ export class SessionTracker {
   private saveFile: string;
   private saveTimer: NodeJS.Timeout | null = null;
   private saving = false;
+  /** 写盘期间又有变更:等本次写完再补一次,避免并发写同一个 .tmp */
+  private pending = false;
   private dirty = false;
 
   constructor(stateDir: string) {
@@ -58,7 +60,7 @@ export class SessionTracker {
     if (opts?.activate || this.activeId === null || !this.pages.has(this.activeId)) {
       this.activeId = id;
     }
-    this.markDirty();
+    this.markDirty(true);
     return id;
   }
 
@@ -69,7 +71,7 @@ export class SessionTracker {
       const first = this.pages.keys().next();
       this.activeId = first.done ? null : first.value;
     }
-    this.markDirty();
+    this.markDirty(true);
   }
 
   get(id: string): Page | undefined {
@@ -112,32 +114,38 @@ export class SessionTracker {
     return out;
   }
 
-  async refreshTitle(id: string): Promise<void> {
-    const p = this.pages.get(id);
-    if (!p || p.isClosed()) return;
-    try {
-      const t = await withTimeout(p.title(), 3000, "取标题");
-      this.meta.set(id, { url: p.url(), title: t });
-    } catch {
-      /* 标题拿不到不影响主流程 */
-    }
-  }
-
-  markDirty(): void {
+  /**
+   * 标记有变更待落盘。
+   * immediate=true 立刻写:标签新增/关闭属于结构变化,崩溃时最不能丢;
+   * 其余(主要是导航 URL 变化)走 600ms 合流,避免连续跳转时反复写盘。
+   */
+  markDirty(immediate = false): void {
     this.dirty = true;
+    if (immediate) {
+      void this.flush();
+      return;
+    }
     if (this.saveTimer) return;
     this.saveTimer = setTimeout(() => void this.flush(), 600);
   }
 
-  /** 原子写 session.json(tmp + rename),标题尽力而为 */
-  async flush(): Promise<void> {
+  /**
+   * 原子写 session.json(tmp + rename),标题尽力而为。
+   * force=true:忽略 dirty 标记并跳过等标题(退出前用,保证一定落盘且不拖慢退出)。
+   * 单飞:同一时刻只允许一次写盘,期间来的变更置 pending、写完补一次;
+   * 否则两个 flush 会同时写同一个 .tmp 再 rename,先完成的那个会因文件被挪走而失败。
+   */
+  async flush(force = false): Promise<void> {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    if (!this.dirty && !this.forceSaveFlag) return;
+    if (this.saving) {
+      this.pending = true;
+      return;
+    }
+    if (!force && !this.dirty) return;
     this.dirty = false;
-    this.forceSaveFlag = false;
     this.saving = true;
     try {
       const tabs: TabRecord[] = [];
@@ -145,10 +153,12 @@ export class SessionTracker {
         if (p.isClosed()) continue;
         const m = this.meta.get(id);
         let title = m?.title ?? "";
-        try {
-          if (!title) title = await withTimeout(p.title(), 1500, "取标题");
-        } catch {
-          title = "";
+        if (!title && !force) {
+          try {
+            title = await withTimeout(p.title(), 1500, "取标题");
+          } catch {
+            title = "";
+          }
         }
         tabs.push({ id, url: p.url(), title });
       }
@@ -166,10 +176,13 @@ export class SessionTracker {
       void log("warn", "session save failed", e);
     } finally {
       this.saving = false;
+      // 写盘期间攒下的变更:补一次,否则得等下一个 600ms 周期
+      if (this.pending) {
+        this.pending = false;
+        void this.flush(true);
+      }
     }
   }
-
-  private forceSaveFlag = false;
 
   /** 读出持久化的会话(用于重启恢复) */
   readPersisted(): SessionState | null {
