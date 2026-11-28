@@ -8,15 +8,20 @@ on:
       - 'v*'
   workflow_dispatch:
 
-# Trusted Publishing 的硬性前提：id-token: write 用于换取 OIDC 短时凭证。
-# contents: read 是 checkout 需要的，不要给更多权限。
-permissions:
-  id-token: write
-  contents: read
-
 jobs:
+  # 发布前必须先过 CI(冒烟测试,ubuntu + windows 双平台)。
+  # 复用 ci.yml:测试只维护一份,不会出现「改了一处忘了另一处」的漂移。
+  test:
+    uses: ./.github/workflows/ci.yml
+
   publish:
+    needs: test
     runs-on: ubuntu-latest
+    # Trusted Publishing 的硬性前提：id-token: write 用于换取 OIDC 短时凭证。
+    # contents: read 是 checkout 需要的，不要给更多权限。
+    permissions:
+      id-token: write
+      contents: read
     steps:
       - uses: actions/checkout@v6
 

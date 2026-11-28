@@ -1,0 +1,58 @@
+name: CI
+
+# 每次 push / PR 都跑全量冒烟测试。
+# publish.yml 通过 workflow_call 复用本 workflow,保证「发到 npm 的包一定跑过测试」。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: build + smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows 是本项目的主战场(profile 清理、进程定位都验过);
+        # ubuntu 覆盖跨平台路径,顺便保证 Linux 用户能用。
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      # 版本号散在 package.json / server.json / 插件清单多处,这里只校验不自动改:
+      # 发布产物必须与 tag 指向的那次提交完全一致。
+      - name: Verify version consistency
+        run: npm run check-version
+
+      # 无头跑:CI runner 没有可用显示器。
+      # launch 模式默认有头,靠 SMOKE_HEADLESS 让 smoke.mjs 透传 --headless。
+      - name: Smoke test (headless)
+        env:
+          SMOKE_HEADLESS: '1'
+        run: npm run smoke
+
+      - name: Show server logs on failure
+        if: failure()
+        shell: bash
+        run: |
+          if [ -d test/.tmp-smoke/logs ]; then
+            echo "::group::server logs"
+            tail -n 120 test/.tmp-smoke/logs/*.log || true
+            echo "::endgroup::"
+          fi

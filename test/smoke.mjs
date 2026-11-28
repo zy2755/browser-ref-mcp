@@ -12,6 +12,8 @@ const ROOT = path.resolve(__dirname, "..");
 const STATE = path.join(__dirname, ".tmp-smoke");
 const PORT = 8899;
 const BASE = `http://localhost:${PORT}`;
+// CI(Linux runner / 无显示器环境)用 SMOKE_HEADLESS=1 跑无头模式
+const HEADLESS = /^(1|true|yes)$/i.test(process.env.SMOKE_HEADLESS ?? "");
 
 let passed = 0;
 let failed = 0;
@@ -103,6 +105,37 @@ function toolText(result) {
   return block ? block.text : "";
 }
 
+/** server 子进程的公共启动参数:建会话与恢复会话共用,保证 headless 等设置一致 */
+function serverArgs() {
+  const args = [
+    path.join(ROOT, "dist", "index.js"),
+    "--state-dir", STATE,
+    "--profile", path.join(STATE, "profile"),
+    "--channels", "chrome,msedge",
+  ];
+  if (HEADLESS) args.push("--headless");
+  return args;
+}
+
+/** 强杀给定 pid(跨平台):Windows 走 PowerShell,其他平台直接 SIGKILL */
+async function killPids(pids) {
+  if (!Array.isArray(pids) || pids.length === 0) return;
+  if (process.platform === "win32") {
+    const killPs = pids.map((pid) => `Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue;`).join(" ");
+    await new Promise((resolve) => {
+      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", killPs], () => resolve());
+    });
+    return;
+  }
+  for (const pid of pids) {
+    try {
+      process.kill(Number(pid), "SIGKILL");
+    } catch {
+      /* 进程可能已自行退出 */
+    }
+  }
+}
+
 async function main() {
   rmSync(STATE, { recursive: true, force: true });
   mkdirSync(STATE, { recursive: true });
@@ -110,16 +143,7 @@ async function main() {
   await startFixtures();
   console.log(`fixtures ready on ${BASE}`);
 
-  const serverProc = spawn(
-    process.execPath,
-    [
-      path.join(ROOT, "dist", "index.js"),
-      "--state-dir", STATE,
-      "--profile", path.join(STATE, "profile"),
-      "--channels", "chrome,msedge",
-    ],
-    { stdio: ["pipe", "pipe", "pipe"] },
-  );
+  const serverProc = spawn(process.execPath, serverArgs(), { stdio: ["pipe", "pipe", "pipe"] });
   const client = new McpClient(serverProc);
   const exitPromise = new Promise((resolve) => serverProc.on("exit", (code) => resolve(code)));
 
@@ -257,10 +281,7 @@ async function main() {
     console.log("\n== 杀进程自动恢复 ==");
     const infoPids = JSON.parse(await client.callText("browser_get_info", {}));
     check("启动后记录了浏览器进程 pid", Array.isArray(infoPids.browserPids) && infoPids.browserPids.length > 0, JSON.stringify(infoPids.browserPids));
-    const killPs = infoPids.browserPids.map((pid) => `Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue;`).join(" ");
-    await new Promise((resolve) => {
-      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", killPs], () => resolve());
-    });
+    await killPids(infoPids.browserPids);
     await sleep(1500);
     const infoCrash = JSON.parse(await client.callText("browser_get_info", {}));
     check("杀进程后状态变为 crashed", infoCrash.state === "crashed", `state=${infoCrash.state}`);
@@ -287,15 +308,7 @@ async function main() {
     const exitCode = await Promise.race([exitPromise, sleep(5000).then(() => "no-exit")]);
     check("server 正常退出", exitCode === 0 || exitCode === null, String(exitCode));
 
-    const serverProc2 = spawn(
-      process.execPath,
-      [
-        path.join(ROOT, "dist", "index.js"),
-        "--state-dir", STATE,
-        "--profile", path.join(STATE, "profile"),
-      ],
-      { stdio: ["pipe", "pipe", "pipe"] },
-    );
+    const serverProc2 = spawn(process.execPath, serverArgs(), { stdio: ["pipe", "pipe", "pipe"] });
     const client2 = new McpClient(serverProc2);
     try {
       await client2.call("initialize", {

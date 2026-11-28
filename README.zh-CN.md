@@ -1,6 +1,6 @@
 # browser-ref-mcp
 
-[![LobeHub MCP](https://lobehub.com/badge/mcp/zy2755-browser-ref-mcp)](https://lobehub.com/mcp/zy2755-browser-ref-mcp) [![npm](https://img.shields.io/npm/v/browser-ref-mcp)](https://www.npmjs.com/package/browser-ref-mcp) [![mcpservers.org](https://img.shields.io/badge/mcpservers.org-listed-blue)](https://mcpservers.org/servers/zy2755/browser-ref-mcp) [![Glama](https://glama.ai/mcp/servers/zy2755/browser-ref-mcp/badges/score.svg)](https://glama.ai/mcp/servers/zy2755/browser-ref-mcp)
+[![LobeHub MCP](https://lobehub.com/badge/mcp/zy2755-browser-ref-mcp)](https://lobehub.com/mcp/zy2755-browser-ref-mcp) [![npm](https://img.shields.io/npm/v/browser-ref-mcp)](https://www.npmjs.com/package/browser-ref-mcp) [![mcpservers.org](https://img.shields.io/badge/mcpservers.org-listed-blue)](https://mcpservers.org/servers/zy2755/browser-ref-mcp) [![Glama](https://glama.ai/mcp/servers/zy2755/browser-ref-mcp/badges/score.svg)](https://glama.ai/mcp/servers/zy2755/browser-ref-mcp) [![CI](https://github.com/zy2755/browser-ref-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/zy2755/browser-ref-mcp/actions/workflows/ci.yml)
 
 给 AI agent 用的可靠浏览器控制 MCP server。针对现有浏览器工具的两大痛点专门设计:
 
@@ -76,7 +76,7 @@ server 走 stdio,任何支持 stdio MCP 的客户端都能接。先 `npm install
 ```bash
 npm install
 npm run build     # 产物在 dist/
-npm run smoke     # 冒烟测试(40 项,会真实启动 Chrome)
+npm run smoke     # 冒烟测试(42 项,会真实启动 Chrome)
 npm run serve:fixtures   # 本地测试页(手动调试用)
 ```
 
@@ -153,7 +153,7 @@ src/
 test/
   fixtures/          本地测试页(基础/shadow/跨源iframe/对话框/懒加载)
   serve.mjs          fixture 服务器
-  smoke.mjs          40 项冒烟测试(含杀进程恢复、server 重启恢复)
+  smoke.mjs          42 项冒烟测试(含强杀后多标签恢复、server 重启恢复)
   e2e-baidu.mjs      真实互联网端到端(百度搜索全流程)
 ```
 

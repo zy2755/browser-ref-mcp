@@ -194,45 +194,79 @@ export class BrowserManager {
     );
   }
 
-  /** 按 profile 路径定向清理残留 Chrome 进程(Windows: PowerShell Get-CimInstance) */
+  /** 按 profile 路径定向清理残留 Chrome 进程(Windows 用 PowerShell,其他平台用 ps) */
   /** 由启动时记录的本浏览器进程 pid(供 get_info 展示与定向清理;best-effort) */
   browserPids: string[] = [];
 
-  private async recordBrowserPids(): Promise<void> {
-    if (process.platform !== "win32") return;
-    const profile = path.resolve(this.cfg.profileDir).toLowerCase();
-    const ps = `
+  /**
+   * 找出属于本浏览器实例的进程 pid。
+   * Windows 走 PowerShell Get-CimInstance(能拿到完整 CommandLine);
+   * macOS/Linux 走 `ps -eo pid,command`(表头行第一个字段是 "PID",过不了纯数字校验,无需单独剔除)。
+   * 两边都只认命令行里带本 profile 绝对路径的进程,避免误伤用户自己的日常浏览器。
+   */
+  private async pidsByProfile(): Promise<string[]> {
+    const profile = path.resolve(this.cfg.profileDir);
+    if (process.platform === "win32") {
+      const lower = profile.toLowerCase();
+      const ps = `
       Get-CimInstance Win32_Process -Filter "Name='chrome.exe' or Name='msedge.exe'" |
-      Where-Object { $_.CommandLine -and $_.CommandLine.ToLower().Contains('${profile.replace(/'/g, "''")}') } |
+      Where-Object { $_.CommandLine -and $_.CommandLine.ToLower().Contains('${lower.replace(/'/g, "''")}') } |
       ForEach-Object { $_.ProcessId }
     `.trim();
-    await new Promise<void>((resolve) => {
+      return await new Promise<string[]>((resolve) => {
+        execFile(
+          "powershell.exe",
+          ["-NoProfile", "-NonInteractive", "-Command", ps],
+          { timeout: 15000 },
+          (err, stdout) => {
+            if (err || !stdout) return resolve([]);
+            resolve(stdout.split(/\s+/).filter((s) => /^\d+$/.test(s)));
+          },
+        );
+      });
+    }
+    return await new Promise<string[]>((resolve) => {
       execFile(
-        "powershell.exe",
-        ["-NoProfile", "-NonInteractive", "-Command", ps],
-        { timeout: 15000 },
+        "ps",
+        ["-eo", "pid,command"],
+        { timeout: 15000, maxBuffer: 8 * 1024 * 1024 },
         (err, stdout) => {
-          if (!err && stdout) {
-            this.browserPids = stdout.split(/\s+/).filter((s) => /^\d+$/.test(s));
-          }
-          resolve();
+          if (err || !stdout) return resolve([]);
+          resolve(
+            stdout
+              .split("\n")
+              .map((line) => line.trim())
+              .filter((line) => line.includes(profile) && /(chrome|chromium|msedge|Microsoft Edge)/i.test(line))
+              .map((line) => line.split(/\s+/)[0])
+              .filter((s) => /^\d+$/.test(s)),
+          );
         },
       );
     });
+  }
+
+  private async recordBrowserPids(): Promise<void> {
+    this.browserPids = await this.pidsByProfile();
     void log("info", "browser pids recorded", this.browserPids);
   }
 
   private async killOrphanByProfile(): Promise<void> {
-    if (process.platform !== "win32") return;
-    const profile = path.resolve(this.cfg.profileDir).toLowerCase();
-    const ps = `
-      Get-CimInstance Win32_Process -Filter "Name='chrome.exe' or Name='msedge.exe'" |
-      Where-Object { $_.CommandLine -and $_.CommandLine.ToLower().Contains('${profile.replace(/'/g, "''")}') } |
-      ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    `.trim();
-    await new Promise<void>((resolve) => {
-      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { timeout: 15000 }, () => resolve());
-    });
+    const pids = await this.pidsByProfile();
+    if (pids.length === 0) return;
+    if (process.platform === "win32") {
+      const killPs = pids.map((pid) => `Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue;`).join(" ");
+      await new Promise<void>((resolve) => {
+        execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", killPs], { timeout: 15000 }, () => resolve());
+      });
+    } else {
+      for (const pid of pids) {
+        try {
+          process.kill(Number(pid), "SIGKILL");
+        } catch {
+          /* 进程可能已自行退出 */
+        }
+      }
+    }
     await new Promise((r) => setTimeout(r, 500));
   }
 

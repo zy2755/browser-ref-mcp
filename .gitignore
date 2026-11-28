@@ -4,3 +4,6 @@ test/.tmp-*
 *.log
 .zcode/
 .workbuddy/
+
+# 本地工作笔记(目录上架沟通材料),不随仓库分发
+glama-reindex-request.md
