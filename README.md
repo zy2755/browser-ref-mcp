@@ -9,6 +9,8 @@
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](./LICENSE)
 [![node](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
 
+[**Releases**](https://github.com/zy2755/browser-ref-mcp/releases) · [**Changelog**](https://github.com/zy2755/browser-ref-mcp/blob/main/CHANGELOG.md)
+
 **A reliable browser-control MCP server for AI agents.** Click by `ref`, not by brittle CSS selectors — and when the browser dies, the next call just brings it back.
 
 Built for the two things that actually break agent-driven browsing:
