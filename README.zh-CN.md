@@ -1,6 +1,6 @@
 # browser-ref-mcp
 
-[![LobeHub MCP](https://lobehub.com/badge/mcp/zy2755-browser-ref-mcp)](https://lobehub.com/mcp/zy2755-browser-ref-mcp) [![npm](https://img.shields.io/npm/v/browser-ref-mcp)](https://www.npmjs.com/package/browser-ref-mcp) [![mcpservers.org](https://img.shields.io/badge/mcpservers.org-listed-blue)](https://mcpservers.org/servers/zy2755/browser-ref-mcp) [![Glama](https://glama.ai/mcp/servers/zy2755/browser-ref-mcp/badges/score.svg)](https://glama.ai/mcp/servers/zy2755/browser-ref-mcp) [![CI](https://github.com/zy2755/browser-ref-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/zy2755/browser-ref-mcp/actions/workflows/ci.yml)
+[![LobeHub MCP](https://lobehub.com/badge/mcp/zy2755-browser-ref-mcp)](https://lobehub.com/mcp/zy2755-browser-ref-mcp) [![npm](https://img.shields.io/npm/v/browser-ref-mcp)](https://www.npmjs.com/package/browser-ref-mcp) [![mcpservers.org](https://img.shields.io/badge/mcpservers.org-listed-blue)](https://mcpservers.org/servers/zy2755/browser-ref-mcp) [![Glama](https://glama.ai/mcp/servers/zy2755/browser-ref-mcp/badges/score.svg)](https://glama.ai/mcp/servers/zy2755/browser-ref-mcp) [![MCP Market](https://img.shields.io/badge/MCP%20Market-listed-blue)](https://mcpmarket.com/zh/server/browser-ref) [![CI](https://github.com/zy2755/browser-ref-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/zy2755/browser-ref-mcp/actions/workflows/ci.yml)
 
 [**Releases**](https://github.com/zy2755/browser-ref-mcp/releases) · [**更新日志 / Changelog**](https://github.com/zy2755/browser-ref-mcp/blob/main/CHANGELOG.md)
 
@@ -23,6 +23,7 @@ npx -y @lobehub/market-cli skills install zy2755-browser-ref-mcp-browser-control
 - [mcpservers.org](https://mcpservers.org/servers/zy2755/browser-ref-mcp) —— 含安装与配置说明的目录页
 - [Glama](https://glama.ai/mcp/servers/zy2755/browser-ref-mcp) —— 工具定义评级 **A**,14 个工具全部收录
 - [cursor.directory](https://cursor.directory/plugins/browser-ref-mcp) —— Cursor 插件目录
+- [MCP Market](https://mcpmarket.com/zh/server/browser-ref) —— MCP 目录收录,含分类标签与安装配置
 
 ## 接入 MCP 客户端
 
