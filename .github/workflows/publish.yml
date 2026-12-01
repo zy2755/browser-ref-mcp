@@ -1,7 +1,7 @@
-name: Publish to npm
+name: Publish
 
 # 触发方式：推一个 v 开头的 tag（如 v0.1.1）即发布。
-# 也支持在 GitHub 页面手动点 Run workflow 补救。
+# 也支持在 GitHub 页面手动点 Run workflow 补救（例如 npm 已发、只差 Registry 的情况）。
 on:
   push:
     tags:
@@ -38,10 +38,16 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Read version
+        id: version
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Verify tag matches package.json version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          PKG_VERSION=$(node -p "require('./package.json').version")
+          PKG_VERSION="${{ steps.version.outputs.version }}"
           TAG_VERSION="${GITHUB_REF_NAME#v}"
           echo "package.json = $PKG_VERSION / tag = $TAG_VERSION"
           if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
@@ -55,6 +61,73 @@ jobs:
       - name: Verify version consistency across manifests
         run: npm run check-version
 
+      # 幂等闸门：同一个版本 npm 只允许发一次，重复执行必然报 E403。
+      # 加了它，才敢放心用 workflow_dispatch 补发后续步骤（如只剩 Registry 没发），
+      # 而不会让整条流水线因为 npm 已经发过而变红。
+      - name: Check whether this version is already on npm
+        id: npm-check
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          if npm view "browser-ref-mcp@$VERSION" version >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::browser-ref-mcp@$VERSION 已在 npm 上，跳过 npm publish"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish
         # 走 OIDC，不需要 NODE_AUTH_TOKEN。provenance 由 npm 自动生成。
+        if: steps.npm-check.outputs.skip != 'true'
         run: npm publish
+
+  # 官方 MCP Registry 是独立于 npm 的一站，必须在 npm 有包之后才发：
+  # Registry 会去 npm 校验 server.json 里声明的包和版本是否真实存在。
+  registry:
+    needs: publish
+    runs-on: ubuntu-latest
+    # github-oidc 同样靠 id-token 换短期凭证，不需要任何 secret。
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+
+      # 同样是幂等闸门：Registry 不允许同名同版本重复发布，
+      # 先查一下，已存在就整段跳过，补发时才不会红。
+      - name: Check whether this version is already in the Registry
+        id: registry-check
+        run: |
+          NAME=$(jq -r .name server.json)
+          VERSION=$(jq -r .version server.json)
+          FOUND=$(curl -fsS --get --data-urlencode "search=$NAME" \
+            https://registry.modelcontextprotocol.io/v0/servers \
+            | jq --arg n "$NAME" --arg v "$VERSION" \
+              '[.servers[] | select(.server.name == $n and .server.version == $v)] | length')
+          echo "Registry 里 $NAME@$VERSION 的同版本条目数 = $FOUND"
+          if [ "$FOUND" != "0" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$NAME@$VERSION 已在 Registry 上，跳过发布"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install mcp-publisher
+        if: steps.registry-check.outputs.skip != 'true'
+        run: |
+          # 固定版本，避免 latest 哪天改了资产命名或参数导致流水线突然跑不动。
+          # 升级方式：改成新的 tag 后先本地跑一次 login/publish 验证。
+          PUBLISHER_VERSION=v1.8.21
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/${PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz" \
+            | tar xz mcp-publisher
+          ./mcp-publisher --version
+
+      - name: Login to MCP Registry (GitHub OIDC)
+        if: steps.registry-check.outputs.skip != 'true'
+        # 命名空间 io.github.zy2755/* 的归属，就是靠这份 OIDC 声明证明的：
+        # 只有 zy2755/browser-ref-mcp 这个仓库的流水线才能拿到它。
+        run: ./mcp-publisher login github-oidc
+
+      - name: Publish to MCP Registry
+        if: steps.registry-check.outputs.skip != 'true'
+        # 读的是仓库根的 server.json（已由 sync-version 同步到与 package.json 一致）
+        run: ./mcp-publisher publish

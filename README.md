@@ -5,7 +5,7 @@
 [![mcpservers.org](https://img.shields.io/badge/mcpservers.org-listed-blue)](https://mcpservers.org/servers/zy2755/browser-ref-mcp)
 [![Glama](https://glama.ai/mcp/servers/zy2755/browser-ref-mcp/badges/score.svg)](https://glama.ai/mcp/servers/zy2755/browser-ref-mcp)
 [![MCP Market](https://img.shields.io/badge/MCP%20Market-listed-blue)](https://mcpmarket.com/server/browser-ref)
-[![Publish to npm](https://github.com/zy2755/browser-ref-mcp/actions/workflows/publish.yml/badge.svg)](https://github.com/zy2755/browser-ref-mcp/actions/workflows/publish.yml)
+[![Publish](https://github.com/zy2755/browser-ref-mcp/actions/workflows/publish.yml/badge.svg)](https://github.com/zy2755/browser-ref-mcp/actions/workflows/publish.yml)
 [![CI](https://github.com/zy2755/browser-ref-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/zy2755/browser-ref-mcp/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](./LICENSE)
 [![node](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
